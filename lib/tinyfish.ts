@@ -183,18 +183,39 @@ export async function fetchTinyFish(urls: string[]): Promise<FetchedPage[]> {
     batches.map((batch) =>
       withConcurrencyLimit(async () => {
         const apiKey = getApiKey();
-        const res = await fetchWithRetry(
-          FETCH_URL,
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "X-API-Key": apiKey,
+        let res: Response;
+        try {
+          res = await fetchWithRetry(
+            FETCH_URL,
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "X-API-Key": apiKey,
+              },
+              body: JSON.stringify({ urls: batch }),
             },
-            body: JSON.stringify({ urls: batch }),
-          },
-          150_000
-        );
+            150_000
+          );
+        } catch (err) {
+          if (
+            err instanceof TinyFishError &&
+            (err.status === 401 || err.status === 402 || err.status === 403 || err.status === 429)
+          ) {
+            throw err;
+          }
+          const msg = err instanceof Error ? err.message : "Couldn't reach TinyFish";
+          for (const u of batch) {
+            results.set(u, {
+              url: u,
+              title: "",
+              text: "",
+              ok: false,
+              error: msg,
+            });
+          }
+          return;
+        }
 
         if (!res.ok) {
           if (res.status === 401 || res.status === 402 || res.status === 403 || res.status === 429) {
